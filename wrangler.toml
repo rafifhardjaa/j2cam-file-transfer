@@ -2,6 +2,11 @@ name = "j2-drop"
 main = "src/worker.js"
 compatibility_date = "2026-12-26"
 
+[vars]
+R2_ACCOUNT_ID = "9a1339f1e548de56476f47ebb6fe8dc4"
+R2_BUCKET_NAME = "j2-drop-private"
+MAX_FILE_SIZE_MB = "300"
+
 [assets]
 directory = "./public"
 binding = "ASSETS"
