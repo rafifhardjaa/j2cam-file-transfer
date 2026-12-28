@@ -228,6 +228,30 @@ async function handleDownloadUrl(request, url, storage) {
   }
 }
 
+async function handlePreviewUrl(request, url, storage) {
+  if (request.method !== "GET") return methodNotAllowed("GET");
+  const key = url.searchParams.get("key");
+  if (!isValidKey(key)) {
+    return json({ error: "Invalid file key." }, 400);
+  }
+  try {
+    if (!(await objectExists(storage, key))) {
+      return json({ error: "File not found. Refresh the list." }, 404);
+    }
+    const previewUrl = await presignGet(
+      storage,
+      key,
+      nameFromKey(key),
+      DOWNLOAD_URL_TTL_SECONDS,
+      true
+    );
+    return json({ url: previewUrl, expiresIn: DOWNLOAD_URL_TTL_SECONDS }, 200);
+  } catch (error) {
+    console.error("presign preview failed", error);
+    return storageUnavailable();
+  }
+}
+
 async function handleDeleteFile(request, rawKey, storage) {
   if (request.method !== "DELETE") return methodNotAllowed("DELETE");
   let key;
@@ -272,25 +296,33 @@ async function handleApi(request, env) {
   if (path === "/api/download-url") {
     return handleDownloadUrl(request, url, storage);
   }
+  if (path === "/api/preview-url") {
+    return handlePreviewUrl(request, url, storage);
+  }
   if (path.indexOf("/api/files/") === 0) {
     return handleDeleteFile(request, path.slice("/api/files/".length), storage);
   }
   return json({ error: "Not found." }, 404);
 }
 
-function htmlContentSecurityPolicy(env) {
-  let connectSources = "'self' https://*.r2.cloudflarestorage.com";
+function storageOrigins(env) {
+  let origins = "https://*.r2.cloudflarestorage.com";
   if (env.R2_ENDPOINT) {
     try {
-      connectSources += " " + new URL(env.R2_ENDPOINT).origin;
+      origins += " " + new URL(env.R2_ENDPOINT).origin;
     } catch (error) {
       // Ignore a malformed optional endpoint; the default storage origin stays allowed.
     }
   }
+  return origins;
+}
+
+function htmlContentSecurityPolicy(env) {
+  const origins = storageOrigins(env);
   return (
     "default-src 'none'; script-src 'unsafe-inline'; style-src 'unsafe-inline'; " +
-    "connect-src " + connectSources + "; img-src 'none'; base-uri 'none'; " +
-    "form-action 'none'; frame-ancestors 'none'"
+    "connect-src 'self' " + origins + "; img-src " + origins + "; media-src " + origins + "; " +
+    "base-uri 'none'; form-action 'none'; frame-ancestors 'none'"
   );
 }
 

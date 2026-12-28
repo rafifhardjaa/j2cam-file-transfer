@@ -74,6 +74,16 @@ describe("frontend ES5 constraint", () => {
     expect(html).not.toContain("drawImage");
   });
 
+  it("previews media on demand and deletes all files sequentially", () => {
+    expect(script).toContain('"/api/preview-url?key="');
+    expect(script).toContain('createElement("img")');
+    expect(script).toContain('createElement("video")');
+    expect(script).toContain("deleteAllFilesSequentially");
+    expect(script).toContain("delete-all-confirm");
+    expect(script).toContain("This cannot be undone.");
+    expect(script).toContain("removePreviewMedia");
+  });
+
   it("formats upload progress and metadata with the designed strings", () => {
     expect(script).toContain('"Uploading " + position + "/" + batchTotal + ": " + file.name + " (" + percent + "%)"');
     expect(script).toContain("\\u00b7");
@@ -109,8 +119,12 @@ describe("frontend markup and copy", () => {
       ">Send Files<",
       ">Incoming Files<",
       ">Refresh<",
+      ">Delete All<",
+      ">Cancel<",
+      ">Close<",
       "No files uploaded yet.",
       "Send Files",
+      "Preview",
       "Download",
       "Delete",
       "Loading files…",

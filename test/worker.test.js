@@ -261,6 +261,7 @@ const API_ROUTES = [
   { method: "POST", path: "/api/upload-url", body: { filename: "a.jpg", contentType: "image/jpeg", size: 10 } },
   { method: "GET", path: "/api/files" },
   { method: "GET", path: "/api/download-url?key=1766721000000_a.jpg" },
+  { method: "GET", path: "/api/preview-url?key=1766721000000_a.jpg" },
   { method: "DELETE", path: "/api/files/1766721000000_a.jpg" }
 ];
 
@@ -727,6 +728,65 @@ describe("GET /api/download-url", () => {
   });
 });
 
+describe("GET /api/preview-url", () => {
+  it("issues a 900 second presigned GET with inline disposition", async () => {
+    fake.putObject("1766721000000_IMG_001.jpg", "abc", "image/jpeg");
+    const response = await worker.fetch(
+      makeRequest("/api/preview-url?key=" + encodeURIComponent("1766721000000_IMG_001.jpg")),
+      makeEnv()
+    );
+    expect(response.status).toBe(200);
+    expectSecurityHeaders(response);
+    expect(response.headers.get("Cache-Control")).toBe("no-store");
+    const data = await response.json();
+    expect(data.expiresIn).toBe(900);
+    const verified = verifyPresignedUrl(data.url, {
+      method: "GET",
+      headers: {},
+      secretAccessKey: SECRET_KEY
+    });
+    expect(verified.valid).toBe(true);
+    expect(verified.signedHeaders).toEqual(["host"]);
+    expect(verified.parsed.expires).toBe("900");
+    expect(verified.parsed.disposition).toBe('inline; filename="IMG_001.jpg"');
+
+    const preview = await fetch(data.url);
+    expect(preview.status).toBe(200);
+    expect(preview.headers.get("Content-Disposition")).toBe('inline; filename="IMG_001.jpg"');
+    expect(await preview.text()).toBe("abc");
+  });
+
+  it("rejects missing, traversal, and malformed keys before touching storage", async () => {
+    const badKeys = [null, "", "..", "a..b.jpg", "../secret", "dir/file.jpg", "name with space.jpg"];
+    for (const key of badKeys) {
+      const query = key === null ? "" : "?key=" + encodeURIComponent(key);
+      const response = await worker.fetch(makeRequest("/api/preview-url" + query), makeEnv());
+      expect(response.status, String(key)).toBe(400);
+      expect((await response.json()).error).toBe("Invalid file key.");
+      expectSecurityHeaders(response);
+    }
+    expect(fake.requests.length).toBe(0);
+  });
+
+  it("returns 404 when the object does not exist", async () => {
+    const response = await worker.fetch(
+      makeRequest("/api/preview-url?key=1766721000000_missing.jpg"),
+      makeEnv()
+    );
+    expect(response.status).toBe(404);
+    expect((await response.json()).error).toBe("File not found. Refresh the list.");
+  });
+
+  it("rejects non-GET methods", async () => {
+    const response = await worker.fetch(
+      makeRequest("/api/preview-url?key=1766721000000_a.jpg", { method: "POST", body: {} }),
+      makeEnv()
+    );
+    expect(response.status).toBe(405);
+    expect(response.headers.get("Allow")).toBe("GET");
+  });
+});
+
 describe("DELETE /api/files/:key", () => {
   it("deletes an existing object and returns 204 with security headers", async () => {
     fake.putObject("1766721000000_IMG_001.jpg", "abc", "image/jpeg");
@@ -842,6 +902,9 @@ describe("static asset delivery and headers", () => {
     expect(csp).toContain("script-src 'unsafe-inline'");
     expect(csp).toContain("style-src 'unsafe-inline'");
     expect(csp).toContain("connect-src 'self' https://*.r2.cloudflarestorage.com");
+    expect(csp).toContain("img-src https://*.r2.cloudflarestorage.com;");
+    expect(csp).toContain("media-src https://*.r2.cloudflarestorage.com;");
+    expect(csp).not.toContain("img-src 'none'");
     expect(csp).toContain("frame-ancestors 'none'");
   });
 
@@ -853,6 +916,8 @@ describe("static asset delivery and headers", () => {
     const response = await worker.fetch(makeRequest("/", { pin: null }), env);
     const csp = response.headers.get("Content-Security-Policy");
     expect(csp).toContain("connect-src 'self' https://*.r2.cloudflarestorage.com http://127.0.0.1:9000;");
+    expect(csp).toContain("img-src https://*.r2.cloudflarestorage.com http://127.0.0.1:9000;");
+    expect(csp).toContain("media-src https://*.r2.cloudflarestorage.com http://127.0.0.1:9000;");
   });
 
   it("returns 404 when the assets binding is missing", async () => {

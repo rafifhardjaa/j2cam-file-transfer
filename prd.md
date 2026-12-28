@@ -26,8 +26,9 @@
 2. **Receiver (Primary Android Phone):**
    - Opens the same J2 Drop URL (authenticated via PIN).
    - Sees the list of uploaded files sorted by newest first (showing filename, size, MIME type, upload timestamp).
+   - Taps **Preview** to inspect a photo or video inline without downloading it.
    - Taps **Download** to save the original-resolution file to device storage.
-   - Taps **Delete** (or relies on optional 24–72h auto-expiry) to immediately free up cloud storage.
+   - Taps **Delete** to remove one file, or **Delete All** (with confirmation) to clear every incoming file at once.
 
 ## 4. Technical Architecture (Recommended Free-Tier Stack)
 - **Frontend:** Semantic HTML5, Vanilla CSS, and ES5-compatible Vanilla JavaScript (zero heavy framework runtime on the client to guarantee Samsung J2 Prime stability).
@@ -43,3 +44,4 @@
 - [ ] Downloaded files match the exact byte size (SHA-256 identical) of the original files on the J2 Prime.
 - [ ] Protected by a PIN/passcode gate so unauthorized visitors cannot upload, view, or delete files.
 - [ ] One-tap **Delete** immediately removes the object from cloud storage.
+- [ ] **Preview** loads one photo or video inline on demand; **Delete All** clears every incoming file after confirmation.

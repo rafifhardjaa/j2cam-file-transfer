@@ -51,10 +51,13 @@ export async function presignPut(config, key, contentType, expiresSeconds) {
   return signed.url.toString();
 }
 
-export async function presignGet(config, key, filename, expiresSeconds) {
+export async function presignGet(config, key, filename, expiresSeconds, inline) {
   const url = new URL(objectUrl(config, key));
   url.searchParams.set("X-Amz-Expires", String(expiresSeconds));
-  url.searchParams.set("response-content-disposition", 'attachment; filename="' + filename + '"');
+  url.searchParams.set(
+    "response-content-disposition",
+    (inline ? "inline" : "attachment") + '; filename="' + filename + '"'
+  );
   const signed = await makeClient(config).sign(new Request(url.toString()), {
     aws: { signQuery: true }
   });
@@ -74,7 +77,8 @@ export async function listObjects(config) {
     }
     const response = await client.fetch(url.toString(), { method: "GET" });
     if (!response.ok) {
-      throw new Error("ListObjectsV2 failed with HTTP " + response.status);
+      const detail = (await response.text()).replace(/\s+/g, " ").slice(0, 300);
+      throw new Error("ListObjectsV2 failed with HTTP " + response.status + ": " + detail);
     }
     const result = parseListXml(await response.text());
     for (let i = 0; i < result.objects.length; i++) {

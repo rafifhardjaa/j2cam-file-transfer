@@ -19,8 +19,9 @@ This repository includes a complete spec suite:
 - `POST /api/upload-url` validates the declared MIME type (`image/*` or `video/*`), byte size, and filename, then returns a presigned PUT URL. The raw `File` is uploaded with `XMLHttpRequest` and `upload.onprogress`, one file at a time.
 - `GET /api/files` lists the bucket through R2's S3 API and returns newest-first metadata.
 - `GET /api/download-url?key=...` checks that the object exists and returns a presigned GET URL with `Content-Disposition: attachment`.
-- `DELETE /api/files/:key` validates the key and deletes the object from R2.
-- No thumbnail rendering, canvas resizing, re-encoding, or metadata stripping happens anywhere.
+- `GET /api/preview-url?key=...` returns a presigned GET URL with `Content-Disposition: inline` for on-demand image and video previews.
+- `DELETE /api/files/:key` validates the key and deletes the object from R2. The UI's confirmed `Delete All` action calls this route sequentially for the current files.
+- No list thumbnails, canvas resizing, re-encoding, or metadata stripping happens anywhere. Previews load one file on demand and release it when closed.
 
 ## Environment Variables
 Copy `.env.example` for reference. For local development create `.dev.vars` (ignored by Git) with the same keys. For production, set them as Worker secrets or variables in the Cloudflare dashboard.
@@ -103,7 +104,7 @@ npm test
 npm run check:worker
 ```
 
-- `npm test` runs the Worker API tests (auth, validation, traversal rejection, presign expiry and signature verification, list pagination, delete) and frontend checks (ES5 parse, required UI copy, design palette, no em dashes).
+- `npm test` runs the Worker API tests (auth, validation, traversal rejection, presign expiry and signature verification, preview URLs, list pagination, delete) and frontend checks (ES5 parse, required UI copy, design palette, no em dashes).
 - `npm run check:worker` runs `wrangler deploy --dry-run` to validate the Worker bundle and assets.
 
 ## Security Notes

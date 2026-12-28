@@ -35,13 +35,14 @@ Max container width: `560px`, centered, `16px` horizontal padding.
      - Text status: `Uploading 2/4: VID_20261226.mp4 (62%)`
      - Simple flat horizontal progress bar (`height: 8px`, `#E5DFD3` track, `#7A1C1C` fill).
 4. **Incoming Files Card:**
-   - Header row: `Incoming Files` + compact `Refresh` button.
+   - Header row: `Incoming Files` + compact `Refresh` and `Delete All` buttons. `Delete All` asks for confirmation and deletes files one at a time.
    - Clean vertical list of items separated by `1px solid #EEE`:
      - File name (truncated with ellipsis if long)
      - Metadata line: `12.4 MB · image/jpeg · 10:42 AM`
-     - Compact action row: `Download` (dark charcoal `#2C2825` button) and `Delete` (muted crimson `#F3E4E4` button).
+     - Compact action row: `Preview` (quiet button), `Download` (dark charcoal `#2C2825` button) and `Delete` (muted crimson `#F3E4E4` button).
+   - On-demand preview overlay: tapping `Preview` loads one photo or video inline, shows a loading or error message, and releases the media when closed.
    - Empty state: `No files uploaded yet.`
-   - **Important:** Do **not** auto-render heavy full-resolution `<img>` or `<video>` thumbnails in the list on the J2 Prime. Keeping the list text-only prevents decoding dozens of megabytes into RAM.
+   - **Important:** Do **not** auto-render heavy full-resolution `<img>` or `<video>` thumbnails in the list on the J2 Prime. Previews load only on demand, one file at a time, to avoid decoding dozens of megabytes into RAM.
 
 ## 4. Touch Accessibility
 - All interactive buttons and inputs must have a minimum tap target height of `44px` for comfortable one-handed use on smaller screens.
