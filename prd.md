@@ -44,4 +44,4 @@
 - [ ] Downloaded files match the exact byte size (SHA-256 identical) of the original files on the J2 Prime.
 - [ ] Protected by a PIN/passcode gate so unauthorized visitors cannot upload, view, or delete files.
 - [ ] One-tap **Delete** immediately removes the object from cloud storage.
-- [ ] **Preview** loads one photo or video inline on demand; **Delete All** clears every incoming file after confirmation.
+- [ ] **Preview** loads one photo (WebP, max width 1200px, original fallback) or video inline on demand; **Delete All** clears every incoming file after confirmation.

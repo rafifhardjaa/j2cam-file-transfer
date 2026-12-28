@@ -75,9 +75,12 @@ describe("frontend ES5 constraint", () => {
   });
 
   it("previews media on demand and deletes all files sequentially", () => {
+    expect(script).toContain('"/api/preview-image?key="');
     expect(script).toContain('"/api/preview-url?key="');
     expect(script).toContain('createElement("img")');
     expect(script).toContain('createElement("video")');
+    expect(script).toContain("URL.createObjectURL");
+    expect(script).toContain("URL.revokeObjectURL");
     expect(script).toContain("deleteAllFilesSequentially");
     expect(script).toContain("delete-all-confirm");
     expect(script).toContain("This cannot be undone.");

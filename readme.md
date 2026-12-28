@@ -19,9 +19,10 @@ This repository includes a complete spec suite:
 - `POST /api/upload-url` validates the declared MIME type (`image/*` or `video/*`), byte size, and filename, then returns a presigned PUT URL. The raw `File` is uploaded with `XMLHttpRequest` and `upload.onprogress`, one file at a time.
 - `GET /api/files` lists the bucket through R2's S3 API and returns newest-first metadata.
 - `GET /api/download-url?key=...` checks that the object exists and returns a presigned GET URL with `Content-Disposition: attachment`.
-- `GET /api/preview-url?key=...` returns a presigned GET URL with `Content-Disposition: inline` for on-demand image and video previews.
+- `GET /api/preview-image?key=...` streams a 1200px WebP preview of an image through the Cloudflare Images binding (`env.IMAGES`) for lighter browser decoding. If the binding is missing or a transform fails, the UI falls back to the original inline preview.
+- `GET /api/preview-url?key=...` returns a presigned GET URL with `Content-Disposition: inline` for video previews and image preview fallback.
 - `DELETE /api/files/:key` validates the key and deletes the object from R2. The UI's confirmed `Delete All` action calls this route sequentially for the current files.
-- No list thumbnails, canvas resizing, re-encoding, or metadata stripping happens anywhere. Previews load one file on demand and release it when closed.
+- Originals are never modified. No list thumbnails, canvas resizing, re-encoding, or metadata stripping happens anywhere. Previews load one file on demand and release it when closed.
 
 ## Environment Variables
 Copy `.env.example` for reference. For local development create `.dev.vars` (ignored by Git) with the same keys. For production, set them as Worker secrets or variables in the Cloudflare dashboard.
@@ -89,7 +90,9 @@ Leave `R2_ENDPOINT` unset in production so the Worker uses `https://<R2_ACCOUNT_
 7. Open the deployed URL, enter the PIN, and send a file.
 
 ## Local Development
-Create `.dev.vars` with `APP_PIN` and R2 settings. `wrangler dev` can use a real R2 bucket, or point `R2_ENDPOINT` at any S3-compatible test server (the CSP automatically allows that endpoint's origin for uploads).
+Create `.dev.vars` with `APP_PIN` and R2 settings. `wrangler dev` can use a real R2 bucket, or point `R2_ENDPOINT` at any S3-compatible test server (the CSP automatically allows that endpoint's origin for uploads). The `[images]` binding in `wrangler.toml` enables WebP previews; if it is unavailable locally, image previews fall back to the original inline URL.
+
+Image previews use Cloudflare Images transformations. The Free plan includes 5,000 unique transformations per month, counted once per image per calendar month; no charge applies on the Free plan after that limit, and the UI falls back to the original image preview.
 
 ```bash
 npm run dev

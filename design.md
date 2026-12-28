@@ -40,7 +40,7 @@ Max container width: `560px`, centered, `16px` horizontal padding.
      - File name (truncated with ellipsis if long)
      - Metadata line: `12.4 MB · image/jpeg · 10:42 AM`
      - Compact action row: `Preview` (quiet button), `Download` (dark charcoal `#2C2825` button) and `Delete` (muted crimson `#F3E4E4` button).
-   - On-demand preview overlay: tapping `Preview` loads one photo or video inline, shows a loading or error message, and releases the media when closed.
+   - On-demand preview overlay: tapping `Preview` loads one item inline, shows a loading or error message, and releases the media when closed. Photos use a 1200px WebP transformation through the Cloudflare Images binding with the original image as fallback; videos stream inline from R2.
    - Empty state: `No files uploaded yet.`
    - **Important:** Do **not** auto-render heavy full-resolution `<img>` or `<video>` thumbnails in the list on the J2 Prime. Previews load only on demand, one file at a time, to avoid decoding dozens of megabytes into RAM.
 

@@ -3,6 +3,7 @@ import {
   presignPut,
   presignGet,
   listObjects,
+  getObject,
   deleteObject,
   objectExists
 } from "./storage.js";
@@ -10,6 +11,8 @@ import {
 const UPLOAD_URL_TTL_SECONDS = 300;
 const DOWNLOAD_URL_TTL_SECONDS = 900;
 const DEFAULT_MAX_FILE_SIZE_MB = 300;
+const PREVIEW_IMAGE_MAX_WIDTH = 1200;
+const PREVIEW_IMAGE_QUALITY = 80;
 
 const MIME_BY_EXTENSION = {
   jpg: "image/jpeg",
@@ -43,12 +46,15 @@ const MIME_BY_EXTENSION = {
   ogv: "video/ogg"
 };
 
-function securityHeaders() {
-  const headers = new Headers();
+function addSecurityHeaders(headers) {
   headers.set("X-Content-Type-Options", "nosniff");
   headers.set("Referrer-Policy", "no-referrer");
   headers.set("X-Robots-Tag", "noindex, nofollow");
   return headers;
+}
+
+function securityHeaders() {
+  return addSecurityHeaders(new Headers());
 }
 
 function json(data, status, extraHeaders) {
@@ -252,6 +258,47 @@ async function handlePreviewUrl(request, url, storage) {
   }
 }
 
+async function handlePreviewImage(request, url, env, storage) {
+  if (request.method !== "GET") return methodNotAllowed("GET");
+  const key = url.searchParams.get("key");
+  if (!isValidKey(key)) {
+    return json({ error: "Invalid file key." }, 400);
+  }
+  if (mimeForKey(key).indexOf("image/") !== 0) {
+    return json({ error: "Preview is only available for images." }, 400);
+  }
+  if (!env.IMAGES || typeof env.IMAGES.input !== "function") {
+    return json({ error: "Image previews are not configured." }, 503);
+  }
+  let objectResponse;
+  try {
+    objectResponse = await getObject(storage, key);
+  } catch (error) {
+    console.error("get object for preview failed", error);
+    return storageUnavailable();
+  }
+  if (objectResponse.status === 404) {
+    return json({ error: "File not found. Refresh the list." }, 404);
+  }
+  if (!objectResponse.ok || !objectResponse.body) {
+    console.error("get object for preview failed", objectResponse.status);
+    return storageUnavailable();
+  }
+  let transformed;
+  try {
+    transformed = await env.IMAGES.input(objectResponse.body)
+      .transform({ width: PREVIEW_IMAGE_MAX_WIDTH })
+      .output({ format: "image/webp", quality: PREVIEW_IMAGE_QUALITY })
+      .response({ headers: { "Cache-Control": "no-store" } });
+  } catch (error) {
+    console.error("image transform failed", error);
+    return json({ error: "Could not prepare image preview." }, 502);
+  }
+  const headers = addSecurityHeaders(new Headers(transformed.headers));
+  headers.set("Cache-Control", "no-store");
+  return new Response(transformed.body, { status: transformed.status, headers: headers });
+}
+
 async function handleDeleteFile(request, rawKey, storage) {
   if (request.method !== "DELETE") return methodNotAllowed("DELETE");
   let key;
@@ -299,6 +346,9 @@ async function handleApi(request, env) {
   if (path === "/api/preview-url") {
     return handlePreviewUrl(request, url, storage);
   }
+  if (path === "/api/preview-image") {
+    return handlePreviewImage(request, url, env, storage);
+  }
   if (path.indexOf("/api/files/") === 0) {
     return handleDeleteFile(request, path.slice("/api/files/".length), storage);
   }
@@ -321,7 +371,7 @@ function htmlContentSecurityPolicy(env) {
   const origins = storageOrigins(env);
   return (
     "default-src 'none'; script-src 'unsafe-inline'; style-src 'unsafe-inline'; " +
-    "connect-src 'self' " + origins + "; img-src " + origins + "; media-src " + origins + "; " +
+    "connect-src 'self' " + origins + "; img-src 'self' blob: " + origins + "; media-src " + origins + "; " +
     "base-uri 'none'; form-action 'none'; frame-ancestors 'none'"
   );
 }

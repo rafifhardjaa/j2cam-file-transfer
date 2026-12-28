@@ -393,6 +393,7 @@ h1 {
   var previewOpen = false;
   var previewRequest = 0;
   var previewReturnFocus = null;
+  var previewObjectUrl = "";
 
   function setHidden(element, hidden) {
     if (hidden) {
@@ -1027,6 +1028,10 @@ h1 {
       }
       child = next;
     }
+    if (previewObjectUrl) {
+      try { window.URL.revokeObjectURL(previewObjectUrl); } catch (e3) {}
+      previewObjectUrl = "";
+    }
   }
 
   function setPreviewStatus(text, isError) {
@@ -1050,8 +1055,9 @@ h1 {
     previewReturnFocus = null;
   }
 
-  function showPreviewMedia(file, url, kind, myRequest) {
+  function showPreviewMedia(file, url, kind, myRequest, isObjectUrl) {
     removePreviewMedia();
+    previewObjectUrl = isObjectUrl ? url : "";
     var media;
     if (kind === "image") {
       media = document.createElement("img");
@@ -1082,6 +1088,58 @@ h1 {
     media.src = url;
   }
 
+  function loadPreviewUrl(file, kind, myRequest, mySession) {
+    apiRequest("GET", "/api/preview-url?key=" + encodeURIComponent(file.key), null, currentPin, function (error, status, data) {
+      if (mySession !== session || myRequest !== previewRequest || !previewOpen) return;
+      if (error) {
+        setPreviewStatus("Could not load preview. Check your connection and try again.", true);
+        return;
+      }
+      if (status === 401) {
+        lockApp("Your PIN is no longer valid. Enter it again.");
+        return;
+      }
+      if (status !== 200 || !data || typeof data.url !== "string") {
+        setPreviewStatus(errorMessage(data, "Could not load preview. Try again."), true);
+        return;
+      }
+      showPreviewMedia(file, data.url, kind, myRequest, false);
+    });
+  }
+
+  function loadPreviewImage(file, myRequest, mySession) {
+    var blobRequest = new XMLHttpRequest();
+    blobRequest.open("GET", "/api/preview-image?key=" + encodeURIComponent(file.key), true);
+    blobRequest.setRequestHeader("X-App-Pin", currentPin);
+    blobRequest.responseType = "blob";
+    blobRequest.onload = function () {
+      if (mySession !== session || myRequest !== previewRequest || !previewOpen) return;
+      if (blobRequest.status === 401) {
+        lockApp("Your PIN is no longer valid. Enter it again.");
+        return;
+      }
+      if (blobRequest.status === 200 && blobRequest.response) {
+        var objectUrl = "";
+        try {
+          objectUrl = window.URL.createObjectURL(blobRequest.response);
+        } catch (e) {
+          objectUrl = "";
+        }
+        if (objectUrl) {
+          showPreviewMedia(file, objectUrl, "image", myRequest, true);
+          return;
+        }
+      }
+      loadPreviewUrl(file, "image", myRequest, mySession);
+    };
+    blobRequest.onerror = function () {
+      if (mySession !== session || myRequest !== previewRequest || !previewOpen) return;
+      setPreviewStatus("Could not load preview. Check your connection and try again.", true);
+    };
+    blobRequest.ontimeout = blobRequest.onerror;
+    blobRequest.send(null);
+  }
+
   function openPreview(file) {
     if (bulkDeleting) return;
     closePreview(false);
@@ -1102,22 +1160,11 @@ h1 {
       return;
     }
     setPreviewStatus("Loading preview…", false);
-    apiRequest("GET", "/api/preview-url?key=" + encodeURIComponent(file.key), null, currentPin, function (error, status, data) {
-      if (mySession !== session || myRequest !== previewRequest || !previewOpen) return;
-      if (error) {
-        setPreviewStatus("Could not load preview. Check your connection and try again.", true);
-        return;
-      }
-      if (status === 401) {
-        lockApp("Your PIN is no longer valid. Enter it again.");
-        return;
-      }
-      if (status !== 200 || !data || typeof data.url !== "string") {
-        setPreviewStatus(errorMessage(data, "Could not load preview. Try again."), true);
-        return;
-      }
-      showPreviewMedia(file, data.url, kind, myRequest);
-    });
+    if (kind === "image") {
+      loadPreviewImage(file, myRequest, mySession);
+    } else {
+      loadPreviewUrl(file, kind, myRequest, mySession);
+    }
   }
 
   function askDeleteAll() {

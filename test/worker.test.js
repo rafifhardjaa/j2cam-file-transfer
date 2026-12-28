@@ -148,7 +148,10 @@ function createFakeS3() {
       });
     }
 
-    if (req.method === "GET" && url.searchParams.has("X-Amz-Signature")) {
+    if (
+      req.method === "GET" &&
+      (url.searchParams.has("X-Amz-Signature") || req.headers.get("authorization"))
+    ) {
       const object = objects.get(key);
       if (!object) return new Response("NoSuchKey", { status: 404 });
       return new Response(object.body, {
@@ -183,6 +186,32 @@ function expectSecurityHeaders(response) {
   expect(response.headers.get("X-Content-Type-Options")).toBe("nosniff");
   expect(response.headers.get("Referrer-Policy")).toBe("no-referrer");
   expect(response.headers.get("X-Robots-Tag")).toBe("noindex, nofollow");
+}
+
+function makeFakeImages(calls) {
+  return {
+    input: function (stream) {
+      calls.hasStream = Boolean(stream);
+      return {
+        transform: function (options) {
+          calls.transform = options;
+          return this;
+        },
+        output: function (options) {
+          calls.output = options;
+          return {
+            response: async function (responseOptions) {
+              calls.response = responseOptions;
+              return new Response(Buffer.from("webp-bytes"), {
+                status: 200,
+                headers: { "Content-Type": "image/webp" }
+              });
+            }
+          };
+        }
+      };
+    }
+  };
 }
 
 function rfc3986(value) {
@@ -262,6 +291,7 @@ const API_ROUTES = [
   { method: "GET", path: "/api/files" },
   { method: "GET", path: "/api/download-url?key=1766721000000_a.jpg" },
   { method: "GET", path: "/api/preview-url?key=1766721000000_a.jpg" },
+  { method: "GET", path: "/api/preview-image?key=1766721000000_a.jpg" },
   { method: "DELETE", path: "/api/files/1766721000000_a.jpg" }
 ];
 
@@ -728,6 +758,97 @@ describe("GET /api/download-url", () => {
   });
 });
 
+describe("GET /api/preview-image", () => {
+  it("streams a 1200px WebP transformation with security headers", async () => {
+    fake.putObject("1766721000000_IMG_001.jpg", "jpg-bytes", "image/jpeg");
+    const calls = {};
+    const response = await worker.fetch(
+      makeRequest("/api/preview-image?key=" + encodeURIComponent("1766721000000_IMG_001.jpg")),
+      makeEnv({ IMAGES: makeFakeImages(calls) })
+    );
+    expect(response.status).toBe(200);
+    expectSecurityHeaders(response);
+    expect(response.headers.get("Content-Type")).toBe("image/webp");
+    expect(response.headers.get("Cache-Control")).toBe("no-store");
+    expect(await response.text()).toBe("webp-bytes");
+    expect(calls.hasStream).toBe(true);
+    expect(calls.transform).toEqual({ width: 1200 });
+    expect(calls.output).toEqual({ format: "image/webp", quality: 80 });
+    expect(calls.response).toEqual({ headers: { "Cache-Control": "no-store" } });
+    const getRequest = fake.requests.find(function (request) {
+      return request.method === "GET" && request.url.pathname.endsWith("1766721000000_IMG_001.jpg");
+    });
+    expect(getRequest).toBeTruthy();
+    expect(getRequest.headers.get("authorization")).toContain("AWS4-HMAC-SHA256");
+  });
+
+  it("rejects invalid keys, non-images, and non-GET methods", async () => {
+    const calls = {};
+    const badKey = await worker.fetch(
+      makeRequest("/api/preview-image?key=../secret"),
+      makeEnv({ IMAGES: makeFakeImages(calls) })
+    );
+    expect(badKey.status).toBe(400);
+    expect((await badKey.json()).error).toBe("Invalid file key.");
+
+    const video = await worker.fetch(
+      makeRequest("/api/preview-image?key=1766721000000_clip.mp4"),
+      makeEnv({ IMAGES: makeFakeImages(calls) })
+    );
+    expect(video.status).toBe(400);
+    expect((await video.json()).error).toBe("Preview is only available for images.");
+
+    const wrongMethod = await worker.fetch(
+      makeRequest("/api/preview-image?key=1766721000000_a.jpg", { method: "POST", body: {} }),
+      makeEnv({ IMAGES: makeFakeImages(calls) })
+    );
+    expect(wrongMethod.status).toBe(405);
+    expect(wrongMethod.headers.get("Allow")).toBe("GET");
+    expect(fake.requests.length).toBe(0);
+  });
+
+  it("returns 404 for missing images and 503 when the Images binding is absent", async () => {
+    const calls = {};
+    const missing = await worker.fetch(
+      makeRequest("/api/preview-image?key=1766721000000_missing.jpg"),
+      makeEnv({ IMAGES: makeFakeImages(calls) })
+    );
+    expect(missing.status).toBe(404);
+    expect((await missing.json()).error).toBe("File not found. Refresh the list.");
+    expect(calls.transform).toBeUndefined();
+
+    fake.putObject("1766721000000_IMG_001.jpg", "jpg-bytes", "image/jpeg");
+    const noBinding = await worker.fetch(
+      makeRequest("/api/preview-image?key=1766721000000_IMG_001.jpg"),
+      makeEnv()
+    );
+    expect(noBinding.status).toBe(503);
+    expectSecurityHeaders(noBinding);
+  });
+
+  it("returns 502 JSON when the image transformation fails", async () => {
+    vi.spyOn(console, "error").mockImplementation(function () {});
+    fake.putObject("1766721000000_IMG_001.jpg", "jpg-bytes", "image/jpeg");
+    const response = await worker.fetch(
+      makeRequest("/api/preview-image?key=1766721000000_IMG_001.jpg"),
+      makeEnv({
+        IMAGES: {
+          input: function () {
+            return {
+              transform: function () { return this; },
+              output: function () { return this; },
+              response: async function () { throw new Error("transform failed"); }
+            };
+          }
+        }
+      })
+    );
+    expect(response.status).toBe(502);
+    expect((await response.json()).error).toBe("Could not prepare image preview.");
+    expectSecurityHeaders(response);
+  });
+});
+
 describe("GET /api/preview-url", () => {
   it("issues a 900 second presigned GET with inline disposition", async () => {
     fake.putObject("1766721000000_IMG_001.jpg", "abc", "image/jpeg");
@@ -902,7 +1023,7 @@ describe("static asset delivery and headers", () => {
     expect(csp).toContain("script-src 'unsafe-inline'");
     expect(csp).toContain("style-src 'unsafe-inline'");
     expect(csp).toContain("connect-src 'self' https://*.r2.cloudflarestorage.com");
-    expect(csp).toContain("img-src https://*.r2.cloudflarestorage.com;");
+    expect(csp).toContain("img-src 'self' blob: https://*.r2.cloudflarestorage.com;");
     expect(csp).toContain("media-src https://*.r2.cloudflarestorage.com;");
     expect(csp).not.toContain("img-src 'none'");
     expect(csp).toContain("frame-ancestors 'none'");
@@ -916,7 +1037,7 @@ describe("static asset delivery and headers", () => {
     const response = await worker.fetch(makeRequest("/", { pin: null }), env);
     const csp = response.headers.get("Content-Security-Policy");
     expect(csp).toContain("connect-src 'self' https://*.r2.cloudflarestorage.com http://127.0.0.1:9000;");
-    expect(csp).toContain("img-src https://*.r2.cloudflarestorage.com http://127.0.0.1:9000;");
+    expect(csp).toContain("img-src 'self' blob: https://*.r2.cloudflarestorage.com http://127.0.0.1:9000;");
     expect(csp).toContain("media-src https://*.r2.cloudflarestorage.com http://127.0.0.1:9000;");
   });
 

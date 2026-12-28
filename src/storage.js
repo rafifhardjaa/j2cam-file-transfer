@@ -95,6 +95,10 @@ export async function listObjects(config) {
   throw new Error("Too many list pages.");
 }
 
+export async function getObject(config, key) {
+  return makeClient(config).fetch(objectUrl(config, key), { method: "GET" });
+}
+
 export async function deleteObject(config, key) {
   const response = await makeClient(config).fetch(objectUrl(config, key), { method: "DELETE" });
   if (!response.ok && response.status !== 204) {
