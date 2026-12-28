@@ -144,7 +144,12 @@ describe("frontend markup and copy", () => {
 
   it("keeps the design palette, layout, and performance constraints", () => {
     const css = extractCss(html);
-    const colors = ["#F5F2EB", "#FFFFFF", "#E5DFD3", "#7A1C1C", "#5E1515", "#2C2825", "#6B655E", "#F3E4E4", "#2E6F40"];
+    const colors = [
+      "#008080", "#ECE9D8", "#FFFFFF", "#E5DFD3",
+      "#0A246A", "#3A6EA5", "#ACA899", "#404040", "#808080",
+      "#7A1C1C", "#B85C5C", "#5E1515", "#2C2825", "#6B655E",
+      "#F3E4E4", "#EAD4D4", "#E0C2C2", "#2E6F40"
+    ];
     for (const color of colors) {
       expect(html.toUpperCase(), color).toContain(color);
     }
